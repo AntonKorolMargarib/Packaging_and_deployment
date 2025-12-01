@@ -1,0 +1,28 @@
+- hosts: master
+  become: yes
+  tasks:
+    - name: Install K3s Master
+      shell: curl -sfL https://get.k3s.io | sh -
+    - name: Wait for node-token
+      wait_for:
+        path: /var/lib/rancher/k3s/server/node-token
+    - name: Read node-token
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: node_token
+    - name: Save token to dummy host
+      add_host:
+        name: "K3S_TOKEN_HOLDER"
+        token: "{{ node_token['content'] | b64decode | trim }}"
+    - name: Copy kubeconfig to vagrant user
+      shell: |
+        mkdir -p /home/vagrant/.kube
+        cp /etc/rancher/k3s/k3s.yaml /home/vagrant/.kube/config
+        chown vagrant:vagrant /home/vagrant/.kube/config
+        chmod 600 /home/vagrant/.kube/config
+
+- hosts: node
+  become: yes
+  tasks:
+    - name: Install K3s Agent
+      shell: curl -sfL https://get.k3s.io | K3S_URL=https://192.168.56.10:6443 K3S_TOKEN={{ hostvars['K3S_TOKEN_HOLDER']['token'] }} sh -
